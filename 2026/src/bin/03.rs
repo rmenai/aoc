@@ -2,7 +2,6 @@ advent_of_code::solution!(3);
 
 mod cell {
     pub const TREE: u8 = b'#';
-    pub const _EMPTY: u8 = b'.';
 }
 
 pub fn part_one(input: &str) -> Option<u64> {
@@ -33,7 +32,32 @@ pub fn part_one(input: &str) -> Option<u64> {
 }
 
 pub fn part_two(input: &str) -> Option<u64> {
-    None
+    let grid: Vec<&[u8]> = input.lines().map(str::as_bytes).collect();
+
+    let mut count = 0;
+
+    for i in 0..grid.len() {
+        for j in 0..grid.len() {
+            if grid[i][j] == cell::TREE {
+                for di in 0..(grid.len() - i) {
+                    for dj in 1..(grid.len() - j) {
+                        if grid[i + di][j + dj] == cell::TREE
+                            && j >= di
+                            && i + dj < grid.len()
+                            && i + dj + di < grid.len()
+                            && j - di + dj < grid.len()
+                            && grid[i + dj][j - di] == cell::TREE
+                            && grid[i + dj + di][j - di + dj] == cell::TREE
+                        {
+                            count += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Some(count)
 }
 
 #[cfg(test)]
@@ -49,6 +73,6 @@ mod tests {
     #[test]
     fn test_part_two() {
         let result = part_two(&advent_of_code::template::read_file("examples", DAY));
-        assert_eq!(result, None);
+        assert_eq!(result, Some(4));
     }
 }
