@@ -45,6 +45,13 @@ impl FromStr for Instruction {
     }
 }
 
+#[derive(Debug)]
+struct Equation<'a> {
+    vars: HashMap<&'a str, f64>,
+    x: f64,
+    y: f64,
+}
+
 type Graph = HashMap<String, HashSet<Instruction>>;
 
 fn parse(input: &str) -> Graph {
@@ -64,7 +71,7 @@ fn parse(input: &str) -> Graph {
     graph
 }
 
-fn position(graph: &Graph, node: &str) -> Option<(i32, i32)> {
+fn bfs(graph: &Graph, node: &str) -> Option<(i32, i32)> {
     let mut known: HashMap<&str, (i32, i32)> = HashMap::new();
     let mut dependents: HashMap<&str, Vec<(&str, &Instruction)>> = HashMap::new();
     let mut queue: VecDeque<&str> = VecDeque::new();
@@ -138,15 +145,113 @@ fn position(graph: &Graph, node: &str) -> Option<(i32, i32)> {
     known.get(node).copied()
 }
 
+fn solve(graph: &Graph, target: &str) -> Option<(i32, i32)> {
+    // The idea is that we can view the instructions as a system of linear equations
+    // We could of course use a solver like Z3 to find the solution
+    // Or we could also solve the system ourselves by either using Gauss
+    // I opted to represent the problem as equations and to solve it with substitution
+
+    let mut equations: Vec<Equation> = Vec::new();
+
+    for (node, instructions) in graph {
+        for instruction in instructions {
+            let mut vars: HashMap<&str, f64> = HashMap::new();
+            let (x, y);
+
+            match instruction {
+                Instruction::Position { x: nx, y: ny } => {
+                    *vars.entry(node).or_insert(0.0) = 1.0;
+
+                    (x, y) = (*nx as f64, *ny as f64);
+                }
+
+                Instruction::Delta { dx, dy, from } => {
+                    *vars.entry(node).or_insert(0.0) += 1.0;
+                    *vars.entry(from).or_insert(0.0) -= 1.0;
+
+                    (x, y) = (*dx as f64, *dy as f64);
+                }
+
+                Instruction::Between(a, b) => {
+                    *vars.entry(node).or_insert(0.0) += 2.0;
+                    *vars.entry(a).or_insert(0.0) -= 1.0;
+                    *vars.entry(b).or_insert(0.0) -= 1.0;
+
+                    (x, y) = (0.0, 0.0);
+                }
+            }
+
+            vars.retain(|_, c| c.abs() > f64::EPSILON);
+
+            if !vars.is_empty() {
+                equations.push(Equation { vars, x, y });
+            }
+        }
+    }
+
+    while let Some(pivot_idx) = equations
+        .iter()
+        .enumerate()
+        .find(|(_, eq)| eq.vars.keys().any(|&v| v != target))
+        .map(|(i, _)| i)
+    {
+        let mut pivot = equations.swap_remove(pivot_idx);
+
+        let var = pivot
+            .vars
+            .iter()
+            .find(|(v, _)| **v != target)
+            .map(|(&v, _)| v)
+            .unwrap();
+
+        let coeff = pivot.vars.remove(var).unwrap();
+
+        pivot.x /= coeff;
+        pivot.y /= coeff;
+
+        for c in pivot.vars.values_mut() {
+            *c /= coeff;
+        }
+
+        for equation in &mut equations {
+            if let Some(factor) = equation.vars.remove(var) {
+                equation.x -= factor * pivot.x;
+                equation.y -= factor * pivot.y;
+                for (&u, &c) in &pivot.vars {
+                    let entry = equation.vars.entry(u).or_insert(0.0);
+                    *entry -= factor * c;
+                    if entry.abs() < f64::EPSILON {
+                        equation.vars.remove(u);
+                    }
+                }
+            }
+        }
+    }
+
+    // The remaining equations should only contain target
+    for equation in equations {
+        if let Some(&c) = equation.vars.get(target)
+            && c.abs() > f64::EPSILON
+        {
+            return Some((
+                (equation.x / c).round() as i32,
+                (equation.y / c).round() as i32,
+            ));
+        }
+    }
+
+    None
+}
+
 pub fn part_one(input: &str) -> Option<String> {
     let graph = parse(input);
-    let (x, y) = position(&graph, "SHOVEL").unwrap();
+    let (x, y) = bfs(&graph, "SHOVEL").unwrap();
     Some(format!("{x},{y}"))
 }
 
 pub fn part_two(input: &str) -> Option<String> {
     let graph = parse(input);
-    position(&graph, "X").map(|(x, y)| format!("{x},{y}"))
+    solve(&graph, "X").map(|(x, y)| format!("{x},{y}"))
 }
 
 #[cfg(test)]
