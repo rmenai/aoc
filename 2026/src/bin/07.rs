@@ -1,6 +1,6 @@
 use regex::Regex;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     str::FromStr,
     sync::LazyLock,
 };
@@ -64,39 +64,78 @@ fn parse(input: &str) -> Graph {
     graph
 }
 
-fn position(graph: &Graph, node: &str) -> Option<(u64, u64)> {
-    let mut to_explore: Vec<&Instruction> = Vec::new();
+fn position(graph: &Graph, node: &str) -> Option<(i32, i32)> {
+    let mut known: HashMap<&str, (i32, i32)> = HashMap::new();
+    let mut dependents: HashMap<&str, Vec<(&str, &Instruction)>> = HashMap::new();
+    let mut queue: VecDeque<&str> = VecDeque::new();
 
-    if let Some(instructions) = graph.get(node) {
-        dbg!(node, &graph[node]);
+    for (node, instructions) in graph {
+        for instruction in instructions {
+            match instruction {
+                Instruction::Position { x, y } => {
+                    if known.insert(node.as_str(), (*x, *y)).is_none() {
+                        queue.push_back(node.as_str());
+                    }
+                }
 
-        for instuction in instructions {
-            match instuction {
-                Instruction::Position { x, y } => return Some((*x as u64, *y as u64)),
-                _ => to_explore.push(instuction),
+                Instruction::Delta { from, .. } => {
+                    dependents
+                        .entry(from.as_str())
+                        .or_default()
+                        .push((node.as_str(), instruction));
+                }
+
+                Instruction::Between(a, b) => {
+                    dependents
+                        .entry(a.as_str())
+                        .or_default()
+                        .push((node.as_str(), instruction));
+                    dependents
+                        .entry(b.as_str())
+                        .or_default()
+                        .push((node.as_str(), instruction));
+                }
             }
         }
     }
 
-    for instruction in to_explore {
-        match instruction {
-            Instruction::Delta { dx, dy, from } => {
-                if let Some(pos) = position(graph, from) {
-                    return Some(((pos.0 as i32 + dx) as u64, (pos.1 as i32 + dy) as u64));
-                }
+    while let Some(known_node) = queue.pop_front() {
+        if known_node == node {
+            break;
+        }
+
+        let Some(waiters) = dependents.get(known_node) else {
+            continue;
+        };
+
+        for &(waiting_node, instruction) in waiters {
+            if known.contains_key(waiting_node) {
+                continue;
             }
 
-            Instruction::Between(a, b) => {
-                if let (Some(pos_a), Some(pos_b)) = (position(graph, a), position(graph, b)) {
-                    return Some(((pos_a.0 + pos_b.0) / 2, (pos_a.1 + pos_b.1) / 2));
+            let position = match instruction {
+                Instruction::Delta { dx, dy, from } => {
+                    known.get(from.as_str()).map(|&(x, y)| (x + *dx, y + *dy))
                 }
-            }
 
-            _ => unreachable!(),
+                Instruction::Between(a, b) => {
+                    match (known.get(a.as_str()), known.get(b.as_str())) {
+                        (Some(&a), Some(&b)) => Some(((a.0 + b.0) / 2, (a.1 + b.1) / 2)),
+                        _ => None,
+                    }
+                }
+
+                Instruction::Position { .. } => unreachable!(),
+            };
+
+            if let Some(position) = position {
+                known.insert(waiting_node, position);
+                queue.push_back(waiting_node);
+            }
         }
     }
 
-    None
+    known.get(node).copied()
 }
 
 pub fn part_one(input: &str) -> Option<String> {
@@ -107,7 +146,7 @@ pub fn part_one(input: &str) -> Option<String> {
 
 pub fn part_two(input: &str) -> Option<String> {
     let graph = parse(input);
-    None
+    position(&graph, "X").map(|(x, y)| format!("{x},{y}"))
 }
 
 #[cfg(test)]
