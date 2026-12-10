@@ -1,8 +1,8 @@
-use std::collections::HashSet;
+use enumset::{EnumSet, EnumSetType};
 
 advent_of_code::solution!(9);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Hash, EnumSetType)]
 enum Tile {
     Obstacle,
     Damaged,
@@ -32,128 +32,76 @@ impl TryFrom<char> for Tile {
     }
 }
 
-pub fn part_one(input: &str) -> Option<u64> {
-    let mainboard: Vec<Vec<Tile>> = input
-        .lines()
-        .map(|line| line.chars().map(|c| c.try_into().unwrap()).collect())
-        .collect();
-
-    let height = mainboard.len();
-    let width = mainboard.first().map_or(0, Vec::len);
-
-    let mut candidates: Vec<Vec<HashSet<Tile>>> = vec![vec![HashSet::new(); width]; height];
-
-    for i in 0..height {
-        for j in 0..width {
-            match mainboard[i][j] {
-                Tile::Damaged => {
-                    candidates[i][j].insert(Tile::Vertical);
-                    candidates[i][j].insert(Tile::Horizontal);
-                    candidates[i][j].insert(Tile::BelowRight);
-                    candidates[i][j].insert(Tile::BelowLeft);
-                    candidates[i][j].insert(Tile::AboveRight);
-                    candidates[i][j].insert(Tile::AboveLeft);
-                }
-
-                tile => {
-                    candidates[i][j].insert(tile);
-                }
-            }
-        }
-    }
-
+fn propagate(grid: &mut [EnumSet<Tile>], width: usize, height: usize) -> bool {
     const DIRECTIONS: [(i32, i32); 4] = [(0, 1), (-1, 0), (0, -1), (1, 0)];
 
-    let above: HashSet<Tile> = HashSet::from([Tile::Vertical, Tile::BelowRight, Tile::BelowLeft]);
-    let bellow: HashSet<Tile> = HashSet::from([Tile::Vertical, Tile::AboveRight, Tile::AboveLeft]);
-    let right: HashSet<Tile> = HashSet::from([Tile::Horizontal, Tile::BelowLeft, Tile::AboveLeft]);
-    let left: HashSet<Tile> = HashSet::from([Tile::Horizontal, Tile::AboveRight, Tile::BelowRight]);
+    let above: EnumSet<Tile> = Tile::Vertical | Tile::BelowRight | Tile::BelowLeft;
+    let below: EnumSet<Tile> = Tile::Vertical | Tile::AboveRight | Tile::AboveLeft;
+    let right: EnumSet<Tile> = Tile::Horizontal | Tile::BelowLeft | Tile::AboveLeft;
+    let left: EnumSet<Tile> = Tile::Horizontal | Tile::AboveRight | Tile::BelowRight;
 
-    let count = |c: &[Vec<HashSet<Tile>>]| -> usize { c.iter().flatten().map(HashSet::len).sum() };
+    for i in 0..height {
+        grid[i * width] -= right;
+        grid[i * width + (width - 1)] -= left;
+    }
 
-    loop {
-        let before = count(&candidates);
+    for j in 0..width {
+        grid[j] -= below;
+        grid[(height - 1) * width + j] -= above;
+    }
 
-        for i in 0..height {
-            for j in 0..width {
-                for (di, dj) in DIRECTIONS {
-                    let (ni, nj) = (i as i32 + di, j as i32 + dj);
+    if grid.iter().any(EnumSet::is_empty) {
+        return false;
+    }
 
-                    if ni < 0 {
-                        candidates[i][j].retain(|t| !bellow.contains(t));
-                    } else if ni >= height as i32 {
-                        candidates[i][j].retain(|t| !above.contains(t));
-                    } else if nj < 0 {
-                        candidates[i][j].retain(|t| !right.contains(t));
-                    } else if nj >= width as i32 {
-                        candidates[i][j].retain(|t| !left.contains(t));
-                    } else {
-                        let (ni, nj) = (ni as usize, nj as usize);
+    let mut stack: Vec<usize> = (0..grid.len()).collect();
 
-                        if candidates[i][j].len() == 1 && candidates[ni][nj].len() != 1 {
-                            let tile = *candidates[i][j].iter().next().unwrap();
-                            let target = &mut candidates[ni][nj];
+    while let Some(idx) = stack.pop() {
+        let (i, j) = (idx / width, idx % width);
+        let current = grid[idx];
 
-                            match (tile, (di, dj)) {
-                                (Tile::Obstacle, (1, 0)) => target.retain(|t| !bellow.contains(t)),
-                                (Tile::Obstacle, (-1, 0)) => target.retain(|t| !above.contains(t)),
-                                (Tile::Obstacle, (0, 1)) => target.retain(|t| !right.contains(t)),
-                                (Tile::Obstacle, (0, -1)) => target.retain(|t| !left.contains(t)),
+        for (di, dj) in DIRECTIONS {
+            let (ni, nj) = (i as i32 + di, j as i32 + dj);
 
-                                (Tile::Vertical, (1, 0)) => target.retain(|t| bellow.contains(t)),
-                                (Tile::Vertical, (-1, 0)) => target.retain(|t| above.contains(t)),
-                                (Tile::Vertical, (0, 1)) => target.retain(|t| !right.contains(t)),
-                                (Tile::Vertical, (0, -1)) => target.retain(|t| !left.contains(t)),
-
-                                (Tile::Horizontal, (1, 0)) => {
-                                    target.retain(|t| !bellow.contains(t))
-                                }
-                                (Tile::Horizontal, (-1, 0)) => {
-                                    target.retain(|t| !above.contains(t))
-                                }
-                                (Tile::Horizontal, (0, 1)) => target.retain(|t| right.contains(t)),
-                                (Tile::Horizontal, (0, -1)) => target.retain(|t| left.contains(t)),
-
-                                (Tile::BelowRight, (1, 0)) => target.retain(|t| bellow.contains(t)),
-                                (Tile::BelowRight, (-1, 0)) => {
-                                    target.retain(|t| !above.contains(t))
-                                }
-                                (Tile::BelowRight, (0, 1)) => target.retain(|t| right.contains(t)),
-                                (Tile::BelowRight, (0, -1)) => target.retain(|t| !left.contains(t)),
-
-                                (Tile::BelowLeft, (1, 0)) => target.retain(|t| bellow.contains(t)),
-                                (Tile::BelowLeft, (-1, 0)) => target.retain(|t| !above.contains(t)),
-                                (Tile::BelowLeft, (0, 1)) => target.retain(|t| !right.contains(t)),
-                                (Tile::BelowLeft, (0, -1)) => target.retain(|t| left.contains(t)),
-
-                                (Tile::AboveRight, (1, 0)) => {
-                                    target.retain(|t| !bellow.contains(t))
-                                }
-                                (Tile::AboveRight, (-1, 0)) => target.retain(|t| above.contains(t)),
-                                (Tile::AboveRight, (0, 1)) => target.retain(|t| right.contains(t)),
-                                (Tile::AboveRight, (0, -1)) => target.retain(|t| !left.contains(t)),
-
-                                (Tile::AboveLeft, (1, 0)) => target.retain(|t| !bellow.contains(t)),
-                                (Tile::AboveLeft, (-1, 0)) => target.retain(|t| above.contains(t)),
-                                (Tile::AboveLeft, (0, 1)) => target.retain(|t| !right.contains(t)),
-                                (Tile::AboveLeft, (0, -1)) => target.retain(|t| left.contains(t)),
-
-                                _ => (),
-                            }
-                        }
-                    }
-                }
+            if ni < 0 || ni >= height as i32 || nj < 0 || nj >= width as i32 {
+                continue;
             }
-        }
 
-        if count(&candidates) == before {
-            break;
+            let (exit, entry) = match (di, dj) {
+                (1, 0) => (above, below),
+                (-1, 0) => (below, above),
+                (0, 1) => (left, right),
+                (0, -1) => (right, left),
+                _ => unreachable!(),
+            };
+
+            let nidx = ni as usize * width + nj as usize;
+            let target = &mut grid[nidx];
+            let before = *target;
+
+            if (current & exit).is_empty() {
+                *target -= entry;
+            } else if (current - exit).is_empty() {
+                *target &= entry;
+            }
+
+            if target.is_empty() {
+                return false;
+            }
+
+            if *target != before {
+                stack.push(nidx);
+            }
         }
     }
 
+    true
+}
+
+fn time(grid: Vec<EnumSet<Tile>>, width: usize, _: usize) -> u64 {
     let mut time = 0;
 
-    for (i, row) in candidates.iter().enumerate() {
+    for (i, row) in grid.chunks(width).enumerate() {
         for (j, cell) in row.iter().enumerate() {
             if cell.len() == 1 {
                 let tile = cell.iter().next().unwrap();
@@ -169,17 +117,129 @@ pub fn part_one(input: &str) -> Option<u64> {
                 };
 
                 let factor = (1 + i + j * 1000) as u64;
-
                 time += base * factor;
             }
         }
     }
 
-    Some(time)
+    time
+}
+
+pub fn part_one(input: &str) -> Option<u64> {
+    let mainboard: Vec<Vec<Tile>> = input
+        .lines()
+        .map(|line| line.chars().map(|c| c.try_into().unwrap()).collect())
+        .collect();
+
+    let height = mainboard.len();
+    let width = mainboard.first().map_or(0, Vec::len);
+
+    let mut board: Vec<EnumSet<Tile>> = mainboard
+        .iter()
+        .flatten()
+        .map(|&tile| match tile {
+            Tile::Damaged => EnumSet::all() - (Tile::Obstacle | Tile::Damaged),
+            known => EnumSet::only(known),
+        })
+        .collect();
+
+    propagate(&mut board, width, height);
+
+    Some(time(board, width, height))
+}
+
+fn has_no_subloops(grid: &[EnumSet<Tile>], width: usize, _: usize) -> bool {
+    let total = grid
+        .iter()
+        .enumerate()
+        .filter(|(_, set)| set.iter().next().unwrap() != Tile::Obstacle)
+        .count();
+
+    let mut visited = vec![false; grid.len()];
+
+    for start in 0..grid.len() {
+        if visited[start] || grid[start].len() != 1 || grid[start].contains(Tile::Obstacle) {
+            continue;
+        }
+
+        let mut curr = start;
+        let mut prev = usize::MAX;
+        let mut count = 0;
+
+        loop {
+            visited[curr] = true;
+            count += 1;
+
+            let tile = grid[curr].iter().next().unwrap();
+            let (a, b) = match tile {
+                Tile::Vertical => (curr - width, curr + width),
+                Tile::Horizontal => (curr - 1, curr + 1),
+                Tile::BelowRight => (curr + width, curr + 1),
+                Tile::BelowLeft => (curr + width, curr - 1),
+                Tile::AboveRight => (curr - width, curr + 1),
+                Tile::AboveLeft => (curr - width, curr - 1),
+                _ => unreachable!(),
+            };
+
+            let next = if a == prev { b } else { a };
+
+            if next == start {
+                return count == total;
+            }
+
+            if grid[next].len() != 1 {
+                break;
+            }
+
+            prev = curr;
+            curr = next;
+        }
+    }
+
+    true
 }
 
 pub fn part_two(input: &str) -> Option<u64> {
-    None
+    let mainboard: Vec<Vec<Tile>> = input
+        .lines()
+        .map(|line| line.chars().map(|c| c.try_into().unwrap()).collect())
+        .collect();
+
+    let height = mainboard.len();
+    let width = mainboard.first().map_or(0, Vec::len);
+
+    let board: Vec<EnumSet<Tile>> = mainboard
+        .iter()
+        .flatten()
+        .map(|&tile| match tile {
+            Tile::Damaged => EnumSet::all() - (Tile::Obstacle | Tile::Damaged),
+            known => EnumSet::only(known),
+        })
+        .collect();
+
+    let mut stack = vec![board];
+
+    let solution = loop {
+        let Some(mut grid) = stack.pop() else {
+            break None;
+        };
+
+        if !propagate(&mut grid, width, height) || !has_no_subloops(&grid, width, height) {
+            continue;
+        }
+
+        let Some((idx, _)) = grid.iter().enumerate().find(|(_, set)| set.len() > 1) else {
+            break Some(grid);
+        };
+
+        for candidate in grid[idx] {
+            let mut next_grid = grid.clone();
+            next_grid[idx] = EnumSet::only(candidate);
+            stack.push(next_grid);
+        }
+    };
+
+    Some(time(solution?, width, height))
 }
 
 #[cfg(test)]
@@ -195,6 +255,6 @@ mod tests {
     #[test]
     fn test_part_two() {
         let result = part_two(&advent_of_code::template::read_file("examples", DAY));
-        assert_eq!(result, None);
+        assert_eq!(result, Some(2663193));
     }
 }
