@@ -15,6 +15,7 @@ My Advent of Code solutions in Rust and Python
 | [Day 8](https://adventofcode.com/2026/day/8) | ⭐ | ⭐ |
 | [Day 9](https://adventofcode.com/2026/day/9) | ⭐ | ⭐ |
 | [Day 10](https://adventofcode.com/2026/day/10) | ⭐ | ⭐ |
+| [Day 11](https://adventofcode.com/2026/day/11) | ⭐ |   |
 <!--- advent_readme_stars table --->
 
 <!--- benchmarking table --->
